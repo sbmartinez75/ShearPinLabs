@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ShearPin Labs v2 — Fleet, Policy &amp; Audit Dashboard</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --ok: #10b981;
+      --warn: #f59e0b;
+      --bad: #ef4444;
+      --accent: #0ea5e9;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 24px; background: var(--bg); color: var(--text); }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
+    h1 { margin: 0; font-size: 1.4rem; }
+    h2 { margin: 0 0 12px; font-size: 1.05rem; color: var(--accent); display: flex; justify-content: space-between; align-items: center; }
+    .auth-bar, .btn-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    input, textarea {
+      background: var(--bg); border: 1px solid var(--border); color: var(--text);
+      padding: 6px 10px; border-radius: 6px; font-size: 0.88rem;
+    }
+    button {
+      border: none; border-radius: 6px; padding: 6px 12px; font-size: 0.84rem;
+      cursor: pointer; font-weight: 600;
+    }
+    .btn-primary { background: var(--accent); color: #0f172a; }
+    .btn-approve { background: var(--ok); color: #052e16; }
+    .btn-deny { background: var(--bad); color: #fff; }
+    .btn-warn { background: var(--warn); color: #451a03; }
+    .btn-ghost { background: var(--border); color: var(--text); }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 16px; margin-bottom: 18px; overflow-x: auto;
+    }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 10px; }
+    label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; }
+    .badge { padding: 2px 8px; border-radius: 999px; font-size: 0.74rem; font-weight: 700; display: inline-block; }
+    .b-ok { background: rgba(16,185,129,.2); color: var(--ok); }
+    .b-warn { background: rgba(245,158,11,.2); color: var(--warn); }
+    .b-bad { background: rgba(239,68,68,.2); color: var(--bad); }
+    .muted { color: var(--muted); font-size: 0.83rem; }
+    code { font-family: ui-monospace, monospace; font-size: 0.8rem; color: #cbd5e1; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>ShearPin Labs v2 — Control Plane</h1>
+      <span class="muted">Ed25519 Signed Policies • Live Policy Editor • Hash-Chained Audit Ledger</span>
+    </div>
+    <div class="auth-bar">
+      <input id="adminKey" type="password" placeholder="Admin API Key" value="dev-admin-key-change-me" />
+      <button class="btn-primary" onclick="refreshAll()">Connect &amp; Refresh</button>
+    </div>
+  </header>
+  <p id="statusMsg" class="muted">Enter your Admin API key and click Connect &amp; Refresh.</p>
+
+  <section class="card">
+    <h2>Connected Machines (Fleet Registry)</h2>
+    <table>
+      <thead><tr><th>Agent ID</th><th>Host / OS</th><th>Region</th><th>Discovered Models</th><th>Policy</th><th>Kill-Switch</th></tr></thead>
+      <tbody id="agentsBody"><tr><td colspan="6" class="muted">No data loaded.</td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>
+      <span>Live Policy Editor <span id="policyVerBadge" class="badge b-ok">v1</span></span>
+      <span class="muted" style="font-weight:400;">Signs with Ed25519 &amp; pushes on next agent sync</span>
+    </h2>
+    <div class="grid-2">
+      <div>
+        <label>Blocked Tools (comma-separated)</label>
+        <input id="blockedTools" style="width:100%;" placeholder="delete_production_db, disable_firewall" />
+      </div>
+      <div>
+        <label>Human Risk Threshold (0–100)</label>
+        <input id="riskThreshold" type="number" min="0" max="100" style="width:100%;" value="70" />
+      </div>
+    </div>
+    <div class="btn-row">
+      <button class="btn-primary" onclick="publishPolicy()">Sign &amp; Publish New Policy Version</button>
+      <span id="policyMsg" class="muted"></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Pending Human-in-the-Loop Approvals</h2>
+    <table>
+      <thead><tr><th>Request</th><th>Agent</th><th>Goal</th><th>Tool &amp; Args</th><th>Risk</th><th>Actions</th></tr></thead>
+      <tbody id="approvalsBody"><tr><td colspan="6" class="muted">No data loaded.</td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>
+      <span>Recent Audit Log (Hash-Chained)</span>
+      <span class="btn-row">
+        <button class="btn-ghost" onclick="verifyChain()">Verify Ledger Integrity</button>
+        <button class="btn-primary" onclick="exportCsv()">Export CSV</button>
+      </span>
+    </h2>
+    <p id="chainMsg" class="muted" style="margin-top:0;"></p>
+    <table>
+      <thead><tr><th>Timestamp</th><th>Agent</th><th>Tool</th><th>Layer</th><th>Verdict</th><th>Risk</th><th>Hash</th></tr></thead>
+      <tbody id="auditBody"><tr><td colspan="7" class="muted">No data loaded.</td></tr></tbody>
+    </table>
+  </section>
+
+  <script>
+    function headers() {
+      return { "Content-Type": "application/json", "X-API-Key": document.getElementById("adminKey").value.trim() };
+    }
+    async function api(path, options = {}) {
+      const res = await fetch(path, { ...options, headers: { ...headers(), ...(options.headers || {}) } });
+      if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
+      return res.json();
+    }
+    async function toggleKill(agentId, enabled) {
+      await api(`/v1/admin/agents/${encodeURIComponent(agentId)}/kill-switch`, { method: "POST", body: JSON.stringify({ enabled }) });
+      refreshAll();
+    }
+    async function resolveApproval(requestId, approved) {
+      const note = prompt(approved ? "Approval note (optional):" : "Denial reason (optional):", "") || "";
+      await api(`/v1/approvals/${encodeURIComponent(requestId)}/resolve`, { method: "POST", body: JSON.stringify({ approved, reviewer_note: note }) });
+      refreshAll();
+    }
+    async function publishPolicy() {
+      const tools = document.getElementById("blockedTools").value.split(",").map(s => s.trim()).filter(Boolean);
+      const thr = parseInt(document.getElementById("riskThreshold").value, 10) || 70;
+      const res = await api("/v1/admin/policies", { method: "POST", body: JSON.stringify({ blocked_tools: tools, human_risk_threshold: thr }) });
+      document.getElementById("policyMsg").textContent = `Published v${res.bundle.version} (Ed25519 signed).`;
+      refreshAll();
+    }
+    async function verifyChain() {
+      const res = await api("/v1/admin/audit/verify");
+      document.getElementById("chainMsg").innerHTML = res.valid
+        ? `<span class="badge b-ok">VERIFIED</span> Checked ${res.checked} entries. Head hash: <code>${res.head_hash.slice(0,16)}...</code>`
+        : `<span class="badge b-bad">TAMPERED</span> Chain broken at ID ${res.broken_at_id}`;
+    }
+    async function exportCsv() {
+      const res = await fetch("/v1/admin/audit/export", { headers: headers() });
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = "shearpin_audit_export.csv"; a.click();
+      URL.revokeObjectURL(url);
+    }
+    async function refreshAll() {
+      const msg = document.getElementById("statusMsg");
+      try {
+        const [agents, policies, approvals, logs] = await Promise.all([
+          api("/v1/admin/agents"),
+          api("/v1/admin/policies"),
+          api("/v1/admin/approvals?status=PENDING"),
+          api("/v1/admin/audit?limit=30"),
+        ]);
+        const latest = policies.latest;
+        document.getElementById("policyVerBadge").textContent = `v${latest.version}`;
+        document.getElementById("blockedTools").value = latest.blocked_tools.join(", ");
+        document.getElementById("riskThreshold").value = latest.human_risk_threshold;
+
+        document.getElementById("agentsBody").innerHTML = agents.length
+          ? agents.map(a => `<tr><td><strong>${a.agent_id}</strong></td><td>${a.hostname}<br><span class="muted">${a.os_name}</span></td><td>${a.region_tag}</td><td>${a.discovered_models.join(", ") || '<span class="muted">None</span>'}</td><td>v${a.policy_version}</td><td>${a.kill_switch ? `<span class="badge b-bad">SUSPENDED</span> <button class="btn-approve" onclick="toggleKill('${a.agent_id}', false)">Resume</button>` : `<span class="badge b-ok">ACTIVE</span> <button class="btn-warn" onclick="toggleKill('${a.agent_id}', true)">Kill-Switch</button>`}</td></tr>`).join("")
+          : '<tr><td colspan="6" class="muted">No agents registered yet.</td></tr>';
+
+        document.getElementById("approvalsBody").innerHTML = approvals.length
+          ? approvals.map(p => `<tr><td><code>${p.request_id}</code></td><td>${p.agent_id}</td><td>${p.user_goal}</td><td><strong>${p.tool_name}</strong><br><code>${JSON.stringify(p.args)}</code></td><td><span class="badge b-warn">${p.risk_score}</span></td><td><button class="btn-approve" onclick="resolveApproval('${p.request_id}', true)">Approve</button> <button class="btn-deny" onclick="resolveApproval('${p.request_id}', false)">Deny</button></td></tr>`).join("")
+          : '<tr><td colspan="6" class="muted">No pending approvals.</td></tr>';
+
+        document.getElementById("auditBody").innerHTML = logs.length
+          ? logs.map(l => { const cls = l.verdict === "ALLOW" ? "b-ok" : (l.verdict === "BLOCK" ? "b-bad" : "b-warn"); return `<tr><td class="muted">${l.timestamp.replace("T", " ").slice(0, 19)}</td><td>${l.agent_id}</td><td><strong>${l.tool_name}</strong></td><td>${l.layer}</td><td><span class="badge ${cls}">${l.verdict}</span></td><td>${l.risk_score}</td><td><code>${(l.entry_hash || "").slice(0, 12)}...</code></td></tr>`; }).join("")
+          : '<tr><td colspan="7" class="muted">No audit entries yet.</td></tr>';
+
+        msg.textContent = `Last updated: ${new Date().toLocaleTimeString()}`;
+      } catch (err) { msg.textContent = `Error: ${err.message}`; }
+    }
+    refreshAll();
+  </script>
+</body>
+</html>

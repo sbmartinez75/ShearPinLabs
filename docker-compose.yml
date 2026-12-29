@@ -1,0 +1,31 @@
+services:
+  control-plane:
+    build: .
+    container_name: ai-control-plane
+    ports:
+      - "8000:8000"
+    environment:
+      - CP_ADMIN_API_KEY=${CP_ADMIN_API_KEY:-dev-admin-key-change-me}
+      - CP_AGENT_API_KEY=${CP_AGENT_API_KEY:-dev-agent-key-change-me}
+      - CP_POLICY_SIGNING_SECRET=${CP_POLICY_SIGNING_SECRET:-dev-policy-hmac-secret-change-me}
+      - CP_DB_PATH=/data/control_plane.db
+    volumes:
+      - cp_data:/data
+    restart: unless-stopped
+
+  demo-agent:
+    build: .
+    container_name: ai-demo-agent
+    depends_on:
+      - control-plane
+    environment:
+      - CONTROL_PLANE_URL=http://control-plane:8000
+      - AGENT_ID=lab-pc-01
+      - REGION_TAG=us-west
+      - CP_AGENT_API_KEY=${CP_AGENT_API_KEY:-dev-agent-key-change-me}
+      - CP_POLICY_SIGNING_SECRET=${CP_POLICY_SIGNING_SECRET:-dev-policy-hmac-secret-change-me}
+    command: ["python", "-m", "agent.demo_agent"]
+    restart: unless-stopped
+
+volumes:
+  cp_data:
