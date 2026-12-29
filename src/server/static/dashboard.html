@@ -264,8 +264,14 @@
 
         const latest = policies.latest;
         document.getElementById("policyVerBadge").textContent = `v${latest.version}`;
-        document.getElementById("blockedTools").value = latest.blocked_tools.join(", ");
-        document.getElementById("riskThreshold").value = latest.human_risk_threshold;
+        const blockedInput = document.getElementById("blockedTools");
+        const riskInput = document.getElementById("riskThreshold");
+        if (document.activeElement !== blockedInput) {
+          blockedInput.value = latest.blocked_tools.join(", ");
+        }
+        if (document.activeElement !== riskInput) {
+          riskInput.value = latest.human_risk_threshold;
+        }
 
         document.getElementById("agentsBody").innerHTML = agents.length
           ? agents.map(a => {
@@ -282,8 +288,8 @@
                 <td>${shadowCell}</td>
                 <td>v${esc(a.policy_version)}</td>
                 <td>${a.kill_switch
-                  ? `<span class="badge b-bad">SUSPENDED</span> <button class="btn-approve" onclick="toggleKill(${JSON.stringify(a.agent_id)}, false)">Resume</button>`
-                  : `<span class="badge b-ok">ACTIVE</span> <button class="btn-warn" onclick="toggleKill(${JSON.stringify(a.agent_id)}, true)">Kill-Switch</button>`
+                  ? `<span class="badge b-bad">SUSPENDED</span> <button class="btn-approve" data-action="kill" data-id="${safeId}" data-flag="false">Resume</button>`
+                  : `<span class="badge b-ok">ACTIVE</span> <button class="btn-warn" data-action="kill" data-id="${safeId}" data-flag="true">Kill-Switch</button>`
                 }</td>
               </tr>`;
             }).join("")
@@ -298,7 +304,7 @@
               <td class="muted">${k.last_used_at ? esc(k.last_used_at.replace("T", " ").slice(0, 19)) : "Never"}</td>
               <td>${k.revoked
                 ? '<span class="badge b-bad">REVOKED</span>'
-                : `<span class="badge b-ok">ACTIVE</span> <button class="btn-deny" onclick="revokeKey(${JSON.stringify(k.key_id)})">Revoke</button>`
+                : `<span class="badge b-ok">ACTIVE</span> <button class="btn-deny" data-action="revoke-key" data-id="${esc(k.key_id)}">Revoke</button>`
               }</td>
             </tr>`).join("")
           : '<tr><td colspan="6" class="muted">No per-agent keys issued yet.</td></tr>';
@@ -310,7 +316,7 @@
               <td>${esc(p.user_goal)}</td>
               <td><strong>${esc(p.tool_name)}</strong><br><code>${esc(JSON.stringify(p.args))}</code></td>
               <td><span class="badge b-warn">${esc(p.risk_score)}</span></td>
-              <td><button class="btn-approve" onclick="resolveApproval(${JSON.stringify(p.request_id)}, true)">Approve</button> <button class="btn-deny" onclick="resolveApproval(${JSON.stringify(p.request_id)}, false)">Deny</button></td>
+              <td><button class="btn-approve" data-action="resolve" data-id="${esc(p.request_id)}" data-flag="true">Approve</button> <button class="btn-deny" data-action="resolve" data-id="${esc(p.request_id)}" data-flag="false">Deny</button></td>
             </tr>`).join("")
           : '<tr><td colspan="6" class="muted">No pending approvals.</td></tr>';
 
@@ -379,6 +385,17 @@
       badge.textContent = "Live Push: RECONNECTING";
       setTimeout(connectLiveStream, 3000);
     }
+
+    document.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-action]");
+      if (!btn) return;
+      const action = btn.dataset.action;
+      const id = btn.dataset.id;
+      const flag = btn.dataset.flag === "true";
+      if (action === "resolve") resolveApproval(id, flag);
+      else if (action === "kill") toggleKill(id, flag);
+      else if (action === "revoke-key") revokeKey(id);
+    });
 
     async function connectAndRefresh() {
       await refreshAll();
