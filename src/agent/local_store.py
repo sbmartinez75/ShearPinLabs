@@ -1,14 +1,14 @@
 from __future__ import annotations
 
-import json
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 
 from shared.models import AuditEntry, PolicyBundle
 
 
 class LocalStore:
-    """Offline-first SQLite buffer for the latest policy bundle and unsent audit logs."""
+    """Offline-first SQLite buffer for policy cache, agent credentials, and unsent audit logs."""
 
     def __init__(self, db_path: str = "agent_local.db") -> None:
         self.db_path = Path(db_path)
@@ -38,6 +38,41 @@ class LocalStore:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS agent_credentials (
+                    agent_id TEXT PRIMARY KEY,
+                    api_key TEXT NOT NULL,
+                    policy_public_key TEXT NOT NULL DEFAULT '',
+                    enrolled_at TEXT NOT NULL
+                )
+                """
+            )
+
+    def save_credentials(
+        self, agent_id: str, api_key: str, policy_public_key: str = ""
+    ) -> None:
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO agent_credentials (agent_id, api_key, policy_public_key, enrolled_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(agent_id) DO UPDATE SET
+                    api_key=excluded.api_key,
+                    policy_public_key=excluded.policy_public_key,
+                    enrolled_at=excluded.enrolled_at
+                """,
+                (agent_id, api_key, policy_public_key, now),
+            )
+
+    def load_credentials(self, agent_id: str) -> dict[str, str] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT agent_id, api_key, policy_public_key, enrolled_at FROM agent_credentials WHERE agent_id = ?",
+                (agent_id,),
+            ).fetchone()
+            return dict(row) if row else None
 
     def save_policy(self, bundle: PolicyBundle) -> None:
         with self._connect() as conn:

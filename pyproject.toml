@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "shearpin-control-plane"
-version = "0.4.0"
-description = "ShearPin Labs v2 — Ed25519 Signed Policies, Live Policy Editor, Hash-Chained Audit Ledger & CSV Evidence Export."
+version = "0.6.0"
+description = "ShearPin Labs v3 — Ed25519 Signed Policies, Real LLMJudge, Webhook Alerts, Shadow AI Discovery, Per-Agent Enrollment Keys, PostgreSQL+Alembic & Real-Time SSE/WebSocket Push."
 requires-python = ">=3.10"
 dependencies = [
     "fastapi>=0.110.0",
@@ -16,7 +16,17 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+postgres = [
+    "sqlalchemy>=2.0.0",
+    "alembic>=1.13.0",
+    "psycopg[binary]>=3.2.0",
+]
+dev = [
+    "pytest>=8.0",
+    "sqlalchemy>=2.0.0",
+    "alembic>=1.13.0",
+    "psycopg[binary]>=3.2.0",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]

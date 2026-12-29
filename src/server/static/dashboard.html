@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ShearPin Labs v2 — Fleet, Policy &amp; Audit Dashboard</title>
+  <title>ShearPin Labs v3 — Fleet, Policy, Keys &amp; Audit Dashboard</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -18,9 +18,9 @@
     }
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
     body { margin: 0; padding: 24px; background: var(--bg); color: var(--text); }
-    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
     h1 { margin: 0; font-size: 1.4rem; }
-    h2 { margin: 0 0 12px; font-size: 1.05rem; color: var(--accent); display: flex; justify-content: space-between; align-items: center; }
+    h2 { margin: 0 0 12px; font-size: 1.05rem; color: var(--accent); display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
     .auth-bar, .btn-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     input, textarea {
       background: var(--bg); border: 1px solid var(--border); color: var(--text);
@@ -40,36 +40,95 @@
       border-radius: 10px; padding: 16px; margin-bottom: 18px; overflow-x: auto;
     }
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 10px; }
+    .grid-3 { display: grid; grid-template-columns: 2fr 1fr auto; gap: 10px; align-items: end; margin-bottom: 12px; }
     label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
     th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
     th { color: var(--muted); font-weight: 600; }
-    .badge { padding: 2px 8px; border-radius: 999px; font-size: 0.74rem; font-weight: 700; display: inline-block; }
+    .badge { padding: 2px 8px; border-radius: 999px; font-size: 0.73rem; font-weight: 700; display: inline-block; margin: 1px 2px 1px 0; }
     .b-ok { background: rgba(16,185,129,.2); color: var(--ok); }
     .b-warn { background: rgba(245,158,11,.2); color: var(--warn); }
     .b-bad { background: rgba(239,68,68,.2); color: var(--bad); }
+    .b-info { background: rgba(14,165,233,.2); color: var(--accent); }
     .muted { color: var(--muted); font-size: 0.83rem; }
-    code { font-family: ui-monospace, monospace; font-size: 0.8rem; color: #cbd5e1; }
+    .token-banner {
+      background: rgba(14,165,233,.12); border: 1px solid var(--accent);
+      border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; display: none;
+    }
+    code { font-family: ui-monospace, monospace; font-size: 0.8rem; color: #cbd5e1; word-break: break-all; }
+    .status-strip { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
   </style>
 </head>
 <body>
   <header>
     <div>
-      <h1>ShearPin Labs v2 — Control Plane</h1>
-      <span class="muted">Ed25519 Signed Policies • Live Policy Editor • Hash-Chained Audit Ledger</span>
+      <h1>ShearPin Labs v3 — Control Plane</h1>
+      <span class="muted">Ed25519 Signed Policies • Shadow AI Discovery • Per-Agent Keys • Webhook Alerts • Hash-Chained Ledger</span>
     </div>
     <div class="auth-bar">
       <input id="adminKey" type="password" placeholder="Admin API Key" value="dev-admin-key-change-me" />
-      <button class="btn-primary" onclick="refreshAll()">Connect &amp; Refresh</button>
+      <button class="btn-primary" onclick="connectAndRefresh()">Connect &amp; Refresh</button>
     </div>
   </header>
-  <p id="statusMsg" class="muted">Enter your Admin API key and click Connect &amp; Refresh.</p>
+
+  <div class="status-strip">
+    <span id="statusMsg" class="muted">Enter your Admin API key and click Connect &amp; Refresh.</span>
+    <span class="btn-row">
+      <span id="liveBadge" class="badge b-warn">Live Push: CONNECTING</span>
+      <span id="webhookBadges" class="muted"></span>
+      <button class="btn-ghost" onclick="testWebhooks()">Test Webhooks</button>
+    </span>
+  </div>
 
   <section class="card">
-    <h2>Connected Machines (Fleet Registry)</h2>
+    <h2>Connected Machines (Fleet Registry &amp; Shadow AI)</h2>
     <table>
-      <thead><tr><th>Agent ID</th><th>Host / OS</th><th>Region</th><th>Discovered Models</th><th>Policy</th><th>Kill-Switch</th></tr></thead>
-      <tbody id="agentsBody"><tr><td colspan="6" class="muted">No data loaded.</td></tr></tbody>
+      <thead>
+        <tr>
+          <th>Agent ID</th>
+          <th>Host / OS</th>
+          <th>Region</th>
+          <th>Local Models</th>
+          <th>MCP Servers &amp; API Key Envs</th>
+          <th>Policy</th>
+          <th>Kill-Switch</th>
+        </tr>
+      </thead>
+      <tbody id="agentsBody"><tr><td colspan="7" class="muted">No data loaded.</td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>
+      <span>Agent Enrollment &amp; Per-Agent API Keys</span>
+      <span class="muted" style="font-weight:400;">One-time enrollment tokens mint revocable, identity-bound agent keys</span>
+    </h2>
+    <div class="grid-3">
+      <div>
+        <label>Lock to Agent ID (optional)</label>
+        <input id="enrollAgentId" style="width:100%;" placeholder="e.g. lab-pc-02 (leave blank for any agent)" />
+      </div>
+      <div>
+        <label>Expires In (hours)</label>
+        <input id="enrollHours" type="number" min="1" max="720" style="width:100%;" value="24" />
+      </div>
+      <div>
+        <button class="btn-primary" onclick="createEnrollmentToken()">Mint Enrollment Token</button>
+      </div>
+    </div>
+    <div id="tokenBanner" class="token-banner"></div>
+    <table>
+      <thead>
+        <tr>
+          <th>Key ID</th>
+          <th>Agent ID</th>
+          <th>Prefix</th>
+          <th>Created</th>
+          <th>Last Used</th>
+          <th>Status / Action</th>
+        </tr>
+      </thead>
+      <tbody id="keysBody"><tr><td colspan="6" class="muted">No per-agent keys issued yet.</td></tr></tbody>
     </table>
   </section>
 
@@ -118,6 +177,9 @@
   </section>
 
   <script>
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
     function headers() {
       return { "Content-Type": "application/json", "X-API-Key": document.getElementById("adminKey").value.trim() };
     }
@@ -129,6 +191,34 @@
     async function toggleKill(agentId, enabled) {
       await api(`/v1/admin/agents/${encodeURIComponent(agentId)}/kill-switch`, { method: "POST", body: JSON.stringify({ enabled }) });
       refreshAll();
+    }
+    async function createEnrollmentToken() {
+      const agentId = document.getElementById("enrollAgentId").value.trim() || null;
+      const hours = parseInt(document.getElementById("enrollHours").value, 10) || 24;
+      const res = await api("/v1/admin/enrollment-tokens", {
+        method: "POST",
+        body: JSON.stringify({ agent_id: agentId, expires_in_hours: hours }),
+      });
+      const banner = document.getElementById("tokenBanner");
+      banner.style.display = "block";
+      banner.innerHTML = `<strong>One-Time Enrollment Token (copy now — shown once):</strong><br><code>${esc(res.token)}</code><br><span class="muted">Token ID: ${esc(res.token_id)} • Expires: ${esc(res.expires_at.replace("T", " ").slice(0, 19))} UTC</span>`;
+      refreshAll();
+    }
+    async function revokeKey(keyId) {
+      if (!confirm(`Revoke agent key ${keyId}? The machine will be immediately denied access.`)) return;
+      await api(`/v1/admin/agent-keys/${encodeURIComponent(keyId)}/revoke`, { method: "POST" });
+      refreshAll();
+    }
+    async function testWebhooks() {
+      try {
+        const res = await api("/v1/admin/webhooks/test", { method: "POST" });
+        const keys = Object.keys(res.results || {});
+        document.getElementById("statusMsg").textContent = keys.length
+          ? `Webhook test results: ${JSON.stringify(res.results)}`
+          : "No Slack or Teams webhook URLs configured (set CP_SLACK_WEBHOOK_URL or CP_TEAMS_WEBHOOK_URL).";
+      } catch (err) {
+        document.getElementById("statusMsg").textContent = `Webhook test error: ${err.message}`;
+      }
     }
     async function resolveApproval(requestId, approved) {
       const note = prompt(approved ? "Approval note (optional):" : "Denial reason (optional):", "") || "";
@@ -145,8 +235,8 @@
     async function verifyChain() {
       const res = await api("/v1/admin/audit/verify");
       document.getElementById("chainMsg").innerHTML = res.valid
-        ? `<span class="badge b-ok">VERIFIED</span> Checked ${res.checked} entries. Head hash: <code>${res.head_hash.slice(0,16)}...</code>`
-        : `<span class="badge b-bad">TAMPERED</span> Chain broken at ID ${res.broken_at_id}`;
+        ? `<span class="badge b-ok">VERIFIED</span> Checked ${esc(res.checked)} entries. Head hash: <code>${esc((res.head_hash || "").slice(0, 16))}...</code>`
+        : `<span class="badge b-bad">TAMPERED</span> Chain broken at ID ${esc(res.broken_at_id)}`;
     }
     async function exportCsv() {
       const res = await fetch("/v1/admin/audit/export", { headers: headers() });
@@ -159,33 +249,143 @@
     async function refreshAll() {
       const msg = document.getElementById("statusMsg");
       try {
-        const [agents, policies, approvals, logs] = await Promise.all([
+        const [agents, policies, approvals, logs, keys, webhooks] = await Promise.all([
           api("/v1/admin/agents"),
           api("/v1/admin/policies"),
           api("/v1/admin/approvals?status=PENDING"),
           api("/v1/admin/audit?limit=30"),
+          api("/v1/admin/agent-keys"),
+          api("/v1/admin/webhooks"),
         ]);
+
+        document.getElementById("webhookBadges").innerHTML =
+          `<span class="badge ${webhooks.slack_configured ? "b-ok" : "b-warn"}">Slack: ${webhooks.slack_configured ? "ON" : "OFF"}</span>` +
+          `<span class="badge ${webhooks.teams_configured ? "b-ok" : "b-warn"}">Teams: ${webhooks.teams_configured ? "ON" : "OFF"}</span>`;
+
         const latest = policies.latest;
         document.getElementById("policyVerBadge").textContent = `v${latest.version}`;
         document.getElementById("blockedTools").value = latest.blocked_tools.join(", ");
         document.getElementById("riskThreshold").value = latest.human_risk_threshold;
 
         document.getElementById("agentsBody").innerHTML = agents.length
-          ? agents.map(a => `<tr><td><strong>${a.agent_id}</strong></td><td>${a.hostname}<br><span class="muted">${a.os_name}</span></td><td>${a.region_tag}</td><td>${a.discovered_models.join(", ") || '<span class="muted">None</span>'}</td><td>v${a.policy_version}</td><td>${a.kill_switch ? `<span class="badge b-bad">SUSPENDED</span> <button class="btn-approve" onclick="toggleKill('${a.agent_id}', false)">Resume</button>` : `<span class="badge b-ok">ACTIVE</span> <button class="btn-warn" onclick="toggleKill('${a.agent_id}', true)">Kill-Switch</button>`}</td></tr>`).join("")
-          : '<tr><td colspan="6" class="muted">No agents registered yet.</td></tr>';
+          ? agents.map(a => {
+              const models = (a.discovered_models || []).map(m => `<span class="badge b-info">${esc(m)}</span>`).join("") || '<span class="muted">None</span>';
+              const mcps = (a.discovered_mcp_servers || []).map(m => `<span class="badge b-info">${esc(m)}</span>`).join("");
+              const envs = (a.detected_api_key_envs || []).map(e => `<span class="badge b-warn">env:${esc(e)}</span>`).join("");
+              const shadowCell = (mcps || envs) ? `${mcps}${envs}` : '<span class="muted">None</span>';
+              const safeId = esc(a.agent_id);
+              return `<tr>
+                <td><strong>${safeId}</strong></td>
+                <td>${esc(a.hostname)}<br><span class="muted">${esc(a.os_name)}</span></td>
+                <td>${esc(a.region_tag)}</td>
+                <td>${models}</td>
+                <td>${shadowCell}</td>
+                <td>v${esc(a.policy_version)}</td>
+                <td>${a.kill_switch
+                  ? `<span class="badge b-bad">SUSPENDED</span> <button class="btn-approve" onclick="toggleKill(${JSON.stringify(a.agent_id)}, false)">Resume</button>`
+                  : `<span class="badge b-ok">ACTIVE</span> <button class="btn-warn" onclick="toggleKill(${JSON.stringify(a.agent_id)}, true)">Kill-Switch</button>`
+                }</td>
+              </tr>`;
+            }).join("")
+          : '<tr><td colspan="7" class="muted">No agents registered yet.</td></tr>';
+
+        document.getElementById("keysBody").innerHTML = keys.length
+          ? keys.map(k => `<tr>
+              <td><code>${esc(k.key_id)}</code></td>
+              <td><strong>${esc(k.agent_id)}</strong></td>
+              <td><code>${esc(k.key_prefix)}...</code></td>
+              <td class="muted">${esc((k.created_at || "").replace("T", " ").slice(0, 19))}</td>
+              <td class="muted">${k.last_used_at ? esc(k.last_used_at.replace("T", " ").slice(0, 19)) : "Never"}</td>
+              <td>${k.revoked
+                ? '<span class="badge b-bad">REVOKED</span>'
+                : `<span class="badge b-ok">ACTIVE</span> <button class="btn-deny" onclick="revokeKey(${JSON.stringify(k.key_id)})">Revoke</button>`
+              }</td>
+            </tr>`).join("")
+          : '<tr><td colspan="6" class="muted">No per-agent keys issued yet.</td></tr>';
 
         document.getElementById("approvalsBody").innerHTML = approvals.length
-          ? approvals.map(p => `<tr><td><code>${p.request_id}</code></td><td>${p.agent_id}</td><td>${p.user_goal}</td><td><strong>${p.tool_name}</strong><br><code>${JSON.stringify(p.args)}</code></td><td><span class="badge b-warn">${p.risk_score}</span></td><td><button class="btn-approve" onclick="resolveApproval('${p.request_id}', true)">Approve</button> <button class="btn-deny" onclick="resolveApproval('${p.request_id}', false)">Deny</button></td></tr>`).join("")
+          ? approvals.map(p => `<tr>
+              <td><code>${esc(p.request_id)}</code></td>
+              <td>${esc(p.agent_id)}</td>
+              <td>${esc(p.user_goal)}</td>
+              <td><strong>${esc(p.tool_name)}</strong><br><code>${esc(JSON.stringify(p.args))}</code></td>
+              <td><span class="badge b-warn">${esc(p.risk_score)}</span></td>
+              <td><button class="btn-approve" onclick="resolveApproval(${JSON.stringify(p.request_id)}, true)">Approve</button> <button class="btn-deny" onclick="resolveApproval(${JSON.stringify(p.request_id)}, false)">Deny</button></td>
+            </tr>`).join("")
           : '<tr><td colspan="6" class="muted">No pending approvals.</td></tr>';
 
         document.getElementById("auditBody").innerHTML = logs.length
-          ? logs.map(l => { const cls = l.verdict === "ALLOW" ? "b-ok" : (l.verdict === "BLOCK" ? "b-bad" : "b-warn"); return `<tr><td class="muted">${l.timestamp.replace("T", " ").slice(0, 19)}</td><td>${l.agent_id}</td><td><strong>${l.tool_name}</strong></td><td>${l.layer}</td><td><span class="badge ${cls}">${l.verdict}</span></td><td>${l.risk_score}</td><td><code>${(l.entry_hash || "").slice(0, 12)}...</code></td></tr>`; }).join("")
+          ? logs.map(l => {
+              const cls = l.verdict === "ALLOW" ? "b-ok" : (l.verdict === "BLOCK" ? "b-bad" : "b-warn");
+              return `<tr>
+                <td class="muted">${esc((l.timestamp || "").replace("T", " ").slice(0, 19))}</td>
+                <td>${esc(l.agent_id)}</td>
+                <td><strong>${esc(l.tool_name)}</strong></td>
+                <td>${esc(l.layer)}</td>
+                <td><span class="badge ${cls}">${esc(l.verdict)}</span></td>
+                <td>${esc(l.risk_score)}</td>
+                <td><code>${esc((l.entry_hash || "").slice(0, 12))}...</code></td>
+              </tr>`;
+            }).join("")
           : '<tr><td colspan="7" class="muted">No audit entries yet.</td></tr>';
 
         msg.textContent = `Last updated: ${new Date().toLocaleTimeString()}`;
       } catch (err) { msg.textContent = `Error: ${err.message}`; }
     }
-    refreshAll();
+
+    let sseAbort = null;
+    let refreshTimer = null;
+    function scheduleRefresh() {
+      if (refreshTimer) return;
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null;
+        refreshAll();
+      }, 250);
+    }
+
+    async function connectLiveStream() {
+      if (sseAbort) sseAbort.abort();
+      sseAbort = new AbortController();
+      const badge = document.getElementById("liveBadge");
+      badge.className = "badge b-warn";
+      badge.textContent = "Live Push: CONNECTING";
+      try {
+        const res = await fetch("/v1/admin/events", {
+          headers: { "X-API-Key": document.getElementById("adminKey").value.trim() },
+          signal: sseAbort.signal,
+        });
+        if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+        badge.className = "badge b-ok";
+        badge.textContent = "Live Push: LIVE";
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split("\n\n");
+          buffer = frames.pop() || "";
+          for (const frame of frames) {
+            if (frame.includes("event:") && !frame.includes("event: connected")) {
+              scheduleRefresh();
+            }
+          }
+        }
+      } catch (err) {
+        if (err.name === "AbortError") return;
+      }
+      badge.className = "badge b-warn";
+      badge.textContent = "Live Push: RECONNECTING";
+      setTimeout(connectLiveStream, 3000);
+    }
+
+    async function connectAndRefresh() {
+      await refreshAll();
+      connectLiveStream();
+    }
+
+    connectAndRefresh();
   </script>
 </body>
 </html>

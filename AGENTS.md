@@ -1,4 +1,4 @@
-# AGENTS.md — ShearPin Labs Control Plane v2 (`v0.4.0`)
+# AGENTS.md — ShearPin Labs Control Plane (`v0.6.0`)
 
 This file provides repository context, architectural invariants, and coding conventions for AI coding agents working on **ShearPin Labs Control Plane v2** inside Google Antigravity IDE or other editors.
 
@@ -48,23 +48,26 @@ When updating `src/server/static/dashboard.html` or adding frontend components, 
 - Coral Block (`BLOCK` / kill-switch): `#EF4444`
 
 ## 5. Key Repository Files
-- `src/shared/models.py` — Pydantic v2 schemas (`Verdict`, `ToolCall`, `Decision`, `PolicyBundle`, `SignedPolicyEnvelope`, `AuditEntry`, etc.).
-- `src/shared/security.py` — `canonical_policy_bytes`, `generate_ed25519_keypair`, `sign_policy_bundle`, `verify_policy_bundle`, `compute_audit_hash`.
-- `src/server/db.py` — `ControlPlaneDB` (SQLite WAL, `agents`, `policies`, `approvals`, `audit_logs`, hash-chain verification).
-- `src/server/api.py` — FastAPI routes, dual-key auth, Ed25519 key loading, CSV export stream.
-- `src/server/static/dashboard.html` — Single-file Admin Web Dashboard.
+- `src/shared/models.py` — Pydantic v2 schemas (`Verdict`, `ToolCall`, `Decision`, `PolicyBundle`, `SignedPolicyEnvelope`, `AuditEntry`, enrollment & Shadow AI heartbeat models).
+- `src/shared/security.py` — `canonical_policy_bytes`, `generate_ed25519_keypair`, `sign_policy_bundle`, `verify_policy_bundle`, `compute_audit_hash`, secret token generation & constant-time SHA-256 verification.
+- `src/server/db.py` — `ControlPlaneDB` (SQLite WAL) & `create_control_plane_db()` factory (`CP_DATABASE_URL`).
+- `src/server/storage_sqlalchemy.py` — Production SQLAlchemy 2.0 backend supporting PostgreSQL (with advisory-locked hash chains) & SQLite; exports `metadata` for Alembic.
+- `alembic.ini` & `alembic/` — Alembic schema migrations (`0001_initial_schema`).
+- `src/server/realtime.py` — `RealtimeEventHub` thread-safe pub/sub broker for SSE and WebSockets.
+- `src/server/webhooks.py` — `WebhookNotifier` (Slack Block Kit and Microsoft Teams Adaptive Card delivery).
+- `src/server/api.py` — FastAPI routes, dual-key & identity-bound per-agent auth, enrollment endpoints, SSE/WebSocket push streams, webhook triggers, Ed25519 key loading, CSV export stream.
+- `src/server/static/dashboard.html` — Single-file Admin Web Dashboard (Live SSE updates, Fleet & Shadow AI, Enrollment & Per-Agent Keys, Live Policy Editor, HITL queue, Audit Ledger).
 - `src/agent/policy.py` — Layer 1 `DeterministicPolicy` (<5 ms, path traversal protection, shell regexes).
-- `src/agent/judge.py` — Layer 2 `LLMJudge` (currently uses `_mock_llm_client`).
-- `src/agent/local_store.py` — Offline SQLite `policy_cache` and `audit_outbox`.
-- `src/agent/discovery.py` — Best-effort local probes for Ollama (`11434`) and LM Studio (`1234`).
-- `src/agent/daemon.py` — `SupervisorDaemon` (background sync thread, HITL polling, audit flushing, `execute()`).
+- `src/agent/judge.py` — Layer 2 `LLMJudge` with zero-dependency `httpx` Ollama & OpenAI-compatible adapters and fail-closed validation.
+- `src/agent/local_store.py` — Offline SQLite `policy_cache`, `agent_credentials`, and `audit_outbox`.
+- `src/agent/discovery.py` — Best-effort Shadow AI probes for Ollama, LM Studio, vLLM, text-generation-webui, local MCP servers, and AI API key env-var presence.
+- `src/agent/daemon.py` — `SupervisorDaemon` (auto-enrollment, background sync + sub-second SSE push listener, HITL polling, audit flushing, `execute()`).
 - `src/agent/demo_agent.py` — Runnable `lab-pc-01` demo script.
-- `tests/test_policy.py` & `tests/test_security.py` — Unit tests for deterministic gate and cryptography.
+- `tests/` — Unit and integration tests (`test_policy.py`, `test_security.py`, `test_judge.py`, `test_webhooks.py`, `test_discovery.py`, `test_enrollment_and_api.py`, `test_storage_and_alembic.py`, `test_realtime.py`).
 
 ## 6. v3 Upgrade Roadmap (Feature Branch Targets)
-Recommended next iterations to build on separate feature branches:
-1. **Real `LLMJudge` Integration** (`feat/v3-llm-judge`): Wire `src/agent/judge.py` to a live provider SDK or local Ollama endpoint with strict structured JSON output.
-2. **Slack / Microsoft Teams Webhook Alerts** (`feat/v3-hitl-webhooks`): Notify reviewers on `PENDING` HITL approvals and kill-switch activations.
-3. **Expanded Shadow AI Discovery** (`feat/v3-shadow-discovery`): Detect vLLM, text-generation-webui, local MCP servers, and env-var API key *presence* (never raw secrets).
-4. **Per-Agent Unique API Keys** (`feat/v3-agent-keys`): Replace the shared `CP_AGENT_API_KEY` with per-machine revocable keys via enrollment tokens.
-5. **PostgreSQL + Alembic & SSE/WebSockets**: Optional production database backend and sub-second kill-switch push.
+1. [x] **Real `LLMJudge` Integration**: Zero-dependency `httpx` adapters for Ollama and OpenAI-compatible endpoints with strict fail-closed JSON validation.
+2. [x] **Slack / Microsoft Teams Webhook Alerts**: Non-blocking Block Kit / Adaptive Card alerts on `PENDING` HITL approvals and kill-switch events.
+3. [x] **Expanded Shadow AI Discovery**: Probes for Ollama, LM Studio, vLLM, text-generation-webui, local MCP configs, and AI API key env-var presence (never raw secrets).
+4. [x] **Per-Agent Unique API Keys**: One-time enrollment tokens minting SHA-256-hashed, revocable, identity-bound per-machine keys.
+5. [x] **PostgreSQL + Alembic & SSE/WebSockets**: Optional SQLAlchemy/PostgreSQL backend with Alembic migrations and sub-second SSE/WebSocket kill-switch & policy push.

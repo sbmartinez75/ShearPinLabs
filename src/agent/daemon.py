@@ -1,15 +1,17 @@
 from __future__ import annotations
 
+import json
 import os
 import platform
 import socket
 import threading
-import time
 from typing import Any, Callable
 
 import httpx
 
 from shared.models import (
+    AgentEnrollRequest,
+    AgentEnrollResponse,
     ApprovalCreateRequest,
     AuditEntry,
     Decision,
@@ -21,7 +23,7 @@ from shared.models import (
 )
 from shared.security import verify_policy_bundle
 
-from .discovery import discover_local_models
+from .discovery import discover_shadow_ai
 from .judge import LLMJudge
 from .local_store import LocalStore
 from .policy import DeterministicPolicy
@@ -36,72 +38,214 @@ class SupervisorDaemon:
         control_plane_url: str,
         tools: dict[str, Callable[..., Any]],
         agent_api_key: str | None = None,
+        enrollment_token: str | None = None,
         policy_public_key: str | None = None,
         region_tag: str = "us-west",
         local_db_path: str = "agent_local.db",
         judge: LLMJudge | None = None,
+        http_client: httpx.Client | None = None,
     ) -> None:
         self.agent_id = agent_id
         self.base_url = control_plane_url.rstrip("/")
         self.tools = tools
-        self.agent_api_key = agent_api_key or os.getenv(
-            "CP_AGENT_API_KEY", "dev-agent-key-change-me"
-        )
-        self.policy_public_key = policy_public_key or os.getenv("CP_ED25519_PUBLIC_KEY", "")
         self.region_tag = region_tag
         self.store = LocalStore(local_db_path)
+        self._http_client = http_client
+
+        saved_creds = self.store.load_credentials(agent_id)
+        self.enrollment_token = (
+            enrollment_token
+            if enrollment_token is not None
+            else os.getenv("CP_ENROLLMENT_TOKEN", "").strip()
+        )
+
+        if agent_api_key:
+            self.agent_api_key = agent_api_key
+            self._enrolled = True
+        elif saved_creds and saved_creds.get("api_key"):
+            self.agent_api_key = saved_creds["api_key"]
+            self._enrolled = True
+        else:
+            self.agent_api_key = os.getenv("CP_AGENT_API_KEY", "dev-agent-key-change-me")
+            self._enrolled = False
+
+        self.policy_public_key = (
+            policy_public_key
+            or os.getenv("CP_ED25519_PUBLIC_KEY", "")
+            or (saved_creds.get("policy_public_key", "") if saved_creds else "")
+        )
+
         cached = self.store.load_policy()
         self.policy = DeterministicPolicy(cached or PolicyBundle())
         self.judge = judge or LLMJudge()
         self.kill_switch = False
 
-        # Background polling state
+        # Background polling & real-time push state
         self._stop_event = threading.Event()
         self._poll_thread: threading.Thread | None = None
+        self._realtime_thread: threading.Thread | None = None
         self._pending_calls: dict[str, tuple[ToolCall, Callable[[dict[str, Any]], None] | None]] = {}
         self._lock = threading.Lock()
 
     def _headers(self) -> dict[str, str]:
         return {"X-API-Key": self.agent_api_key}
 
+    def _get(self, path: str, headers: dict[str, str] | None = None) -> httpx.Response:
+        url = f"{self.base_url}{path}"
+        if self._http_client is not None:
+            return self._http_client.get(url, headers=headers, timeout=5.0)
+        return httpx.get(url, headers=headers, timeout=5.0)
+
+    def _post(
+        self,
+        path: str,
+        json_payload: Any,
+        headers: dict[str, str] | None = None,
+    ) -> httpx.Response:
+        url = f"{self.base_url}{path}"
+        if self._http_client is not None:
+            return self._http_client.post(url, json=json_payload, headers=headers, timeout=5.0)
+        return httpx.post(url, json=json_payload, headers=headers, timeout=5.0)
+
+    def _pull_and_verify_policy(self) -> PolicyBundle:
+        """Fetch latest policy envelope, verify Ed25519 signature, and persist offline."""
+        pr = self._get("/v1/policies/latest", headers=self._headers())
+        pr.raise_for_status()
+        envelope = SignedPolicyEnvelope.model_validate(pr.json())
+        if not self.policy_public_key:
+            kr = self._get("/v1/policies/public-key")
+            kr.raise_for_status()
+            self.policy_public_key = kr.json()["public_key"]
+        if not verify_policy_bundle(
+            envelope.bundle, envelope.signature, self.policy_public_key
+        ):
+            raise ValueError("Rejected policy bundle: invalid Ed25519 signature!")
+        self.policy.update_bundle(envelope.bundle)
+        self.store.save_policy(envelope.bundle)
+        return envelope.bundle
+
+    def enroll(self, enrollment_token: str | None = None) -> AgentEnrollResponse:
+        """Exchange a one-time enrollment token for a unique per-agent API key."""
+        token = (enrollment_token or self.enrollment_token or "").strip()
+        if not token:
+            raise ValueError("No enrollment token provided")
+        req = AgentEnrollRequest(
+            enrollment_token=token,
+            agent_id=self.agent_id,
+            hostname=socket.gethostname(),
+            os_name=f"{platform.system()} {platform.release()}",
+            region_tag=self.region_tag,
+        )
+        r = self._post("/v1/agents/enroll", req.model_dump())
+        r.raise_for_status()
+        resp = AgentEnrollResponse.model_validate(r.json())
+        self.agent_api_key = resp.api_key
+        if not self.policy_public_key and resp.policy_public_key:
+            self.policy_public_key = resp.policy_public_key
+        self._enrolled = True
+        self.enrollment_token = ""
+        self.store.save_credentials(
+            self.agent_id, self.agent_api_key, self.policy_public_key
+        )
+        return resp
+
+    def handle_realtime_event(self, event_type: str, data: dict[str, Any]) -> None:
+        """Process a push event received over SSE or WebSocket for sub-second reaction."""
+        if event_type == "connected":
+            if "kill_switch" in data:
+                self.kill_switch = bool(data["kill_switch"])
+            remote_ver = data.get("policy_version")
+            if isinstance(remote_ver, int) and remote_ver != self.policy.bundle.version:
+                self._pull_and_verify_policy()
+        elif event_type == "kill_switch":
+            self.kill_switch = bool(data.get("enabled", False))
+        elif event_type == "policy_updated":
+            self._pull_and_verify_policy()
+        elif event_type == "approval_resolved":
+            self.poll_pending_approvals()
+
+    def _consume_sse_lines(self, lines: Any) -> None:
+        event_type = "message"
+        data_parts: list[str] = []
+        for raw_line in lines:
+            if self._stop_event.is_set():
+                break
+            line = raw_line.strip()
+            if not line:
+                if data_parts:
+                    raw_data = "\n".join(data_parts)
+                    try:
+                        parsed = json.loads(raw_data)
+                        if isinstance(parsed, dict):
+                            self.handle_realtime_event(event_type, parsed)
+                    except Exception:
+                        pass
+                event_type = "message"
+                data_parts = []
+                continue
+            if line.startswith(":"):
+                continue
+            if line.startswith("event:"):
+                event_type = line[len("event:") :].strip()
+            elif line.startswith("data:"):
+                data_parts.append(line[len("data:") :].strip())
+
+    def start_realtime_listener(self, reconnect_delay: float = 2.0) -> None:
+        """Start an outbound-only SSE listener thread for sub-second kill-switch & policy push."""
+        if self._realtime_thread and self._realtime_thread.is_alive():
+            return
+
+        def _sse_loop() -> None:
+            url = f"{self.base_url}/v1/agents/{self.agent_id}/events"
+            timeout = httpx.Timeout(connect=5.0, read=60.0, write=5.0, pool=5.0)
+            while not self._stop_event.is_set():
+                try:
+                    if not self._enrolled and self.enrollment_token:
+                        self.enroll()
+                    if self._http_client is not None:
+                        with self._http_client.stream(
+                            "GET", url, headers=self._headers()
+                        ) as resp:
+                            resp.raise_for_status()
+                            self._consume_sse_lines(resp.iter_lines())
+                    else:
+                        with httpx.stream(
+                            "GET", url, headers=self._headers(), timeout=timeout
+                        ) as resp:
+                            resp.raise_for_status()
+                            self._consume_sse_lines(resp.iter_lines())
+                except Exception:
+                    pass
+                self._stop_event.wait(reconnect_delay)
+
+        self._realtime_thread = threading.Thread(
+            target=_sse_loop, name=f"sse-{self.agent_id}", daemon=True
+        )
+        self._realtime_thread.start()
+
     def sync(self) -> dict[str, Any]:
-        """Send heartbeat, verify & pull signed policy bundle, flush audit logs, and poll pending approvals."""
+        """Enroll if configured, send heartbeat + Shadow AI discovery, pull policy, flush logs, poll HITL."""
+        if not self._enrolled and self.enrollment_token:
+            self.enroll()
+
+        shadow = discover_shadow_ai()
         hb = HeartbeatRequest(
             agent_id=self.agent_id,
             hostname=socket.gethostname(),
             os_name=f"{platform.system()} {platform.release()}",
             region_tag=self.region_tag,
-            discovered_models=discover_local_models(),
+            discovered_models=shadow["discovered_models"],
+            discovered_mcp_servers=shadow["discovered_mcp_servers"],
+            detected_api_key_envs=shadow["detected_api_key_envs"],
         )
-        r = httpx.post(
-            f"{self.base_url}/v1/agents/heartbeat",
-            json=hb.model_dump(),
-            headers=self._headers(),
-            timeout=5.0,
-        )
+        r = self._post("/v1/agents/heartbeat", hb.model_dump(), headers=self._headers())
         r.raise_for_status()
         data = r.json()
         self.kill_switch = bool(data.get("kill_switch", False))
 
         remote_version = int(data.get("policy_version", self.policy.bundle.version))
         if remote_version != self.policy.bundle.version or self.store.load_policy() is None:
-            pr = httpx.get(
-                f"{self.base_url}/v1/policies/latest",
-                headers=self._headers(),
-                timeout=5.0,
-            )
-            pr.raise_for_status()
-            envelope = SignedPolicyEnvelope.model_validate(pr.json())
-            if not self.policy_public_key:
-                kr = httpx.get(f"{self.base_url}/v1/policies/public-key", timeout=5.0)
-                kr.raise_for_status()
-                self.policy_public_key = kr.json()["public_key"]
-            if not verify_policy_bundle(
-                envelope.bundle, envelope.signature, self.policy_public_key
-            ):
-                raise ValueError("Rejected policy bundle: invalid Ed25519 signature!")
-            self.policy.update_bundle(envelope.bundle)
-            self.store.save_policy(envelope.bundle)
+            self._pull_and_verify_policy()
 
         resolved = self.poll_pending_approvals()
         flushed = self.flush_audit_logs()
@@ -112,8 +256,10 @@ class SupervisorDaemon:
             "resolved_approvals": resolved,
         }
 
-    def start_background_sync(self, interval_seconds: float = 5.0) -> None:
-        """Start a daemon thread that periodically syncs heartbeats, kill-switches, and approvals."""
+    def start_background_sync(
+        self, interval_seconds: float = 5.0, enable_realtime: bool = True
+    ) -> None:
+        """Start periodic heartbeat sync plus optional sub-second SSE push listener."""
         if self._poll_thread and self._poll_thread.is_alive():
             return
         self._stop_event.clear()
@@ -131,11 +277,16 @@ class SupervisorDaemon:
         )
         self._poll_thread.start()
 
+        if enable_realtime:
+            self.start_realtime_listener()
+
     def stop_background_sync(self) -> None:
-        """Signal the background sync thread to stop."""
+        """Signal the background sync and real-time listener threads to stop."""
         self._stop_event.set()
         if self._poll_thread:
             self._poll_thread.join(timeout=2.0)
+        if self._realtime_thread:
+            self._realtime_thread.join(timeout=2.0)
 
     def poll_pending_approvals(self) -> list[dict[str, Any]]:
         """Check status of locally submitted HITL approval requests and execute if approved."""
@@ -144,11 +295,7 @@ class SupervisorDaemon:
 
         outcomes: list[dict[str, Any]] = []
         for req_id, (call, callback) in pending_items:
-            r = httpx.get(
-                f"{self.base_url}/v1/approvals/{req_id}",
-                headers=self._headers(),
-                timeout=5.0,
-            )
+            r = self._get(f"/v1/approvals/{req_id}", headers=self._headers())
             if r.status_code != 200:
                 continue
             row = r.json()
@@ -198,11 +345,10 @@ class SupervisorDaemon:
         ids, entries = self.store.pop_audit_batch(limit=50)
         if not entries:
             return 0
-        r = httpx.post(
-            f"{self.base_url}/v1/audit/batch",
-            json=[e.model_dump() for e in entries],
+        r = self._post(
+            "/v1/audit/batch",
+            [e.model_dump() for e in entries],
             headers=self._headers(),
-            timeout=5.0,
         )
         r.raise_for_status()
         self.store.delete_audit_ids(ids)
@@ -263,12 +409,7 @@ class SupervisorDaemon:
                 risk_score=decision.risk_score,
                 reason=decision.reason,
             )
-            r = httpx.post(
-                f"{self.base_url}/v1/approvals",
-                json=payload.model_dump(),
-                headers=self._headers(),
-                timeout=5.0,
-            )
+            r = self._post("/v1/approvals", payload.model_dump(), headers=self._headers())
             r.raise_for_status()
             req_id = r.json()["request_id"]
             with self._lock:

@@ -79,8 +79,10 @@ class HeartbeatRequest(BaseModel):
     hostname: str
     os_name: str
     region_tag: str = "us-west"
-    agent_version: str = "0.4.0"
+    agent_version: str = "0.5.0"
     discovered_models: list[str] = Field(default_factory=list)
+    discovered_mcp_servers: list[str] = Field(default_factory=list)
+    detected_api_key_envs: list[str] = Field(default_factory=list)
 
 
 class HeartbeatResponse(BaseModel):
@@ -115,3 +117,25 @@ class AuditEntry(BaseModel):
     risk_score: int
     reason: str
     timestamp: str
+
+
+class EnrollmentTokenCreateRequest(BaseModel):
+    agent_id: str | None = None
+    expires_in_hours: int = Field(default=24, ge=1, le=720)
+    created_by: str = "admin"
+
+
+class AgentEnrollRequest(BaseModel):
+    enrollment_token: str
+    agent_id: str
+    hostname: str = ""
+    os_name: str = ""
+    region_tag: str = "us-west"
+
+
+class AgentEnrollResponse(BaseModel):
+    agent_id: str
+    key_id: str
+    api_key: str
+    key_prefix: str
+    policy_public_key: str

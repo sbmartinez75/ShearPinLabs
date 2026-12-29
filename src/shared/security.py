@@ -2,15 +2,17 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import json
+import secrets
 from typing import Any
 
 from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
     Ed25519PublicKey,
 )
-from cryptography.hazmat.primitives import serialization
 
 from .models import PolicyBundle
 
@@ -76,3 +78,20 @@ def compute_audit_hash(prev_hash: str, record: dict[str, Any]) -> str:
     }
     encoded = json.dumps(material, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
+
+
+def generate_secret_token(prefix: str) -> str:
+    """Generate a high-entropy URL-safe secret token with a human-readable prefix."""
+    return f"{prefix}{secrets.token_urlsafe(32)}"
+
+
+def hash_secret_token(raw_token: str) -> str:
+    """Compute the SHA-256 hex digest of a secret API key or enrollment token."""
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def verify_secret_hash(raw_token: str, expected_hash: str) -> bool:
+    """Constant-time verification of a raw secret token against its stored SHA-256 digest."""
+    if not raw_token or not expected_hash:
+        return False
+    return hmac.compare_digest(hash_secret_token(raw_token), expected_hash)

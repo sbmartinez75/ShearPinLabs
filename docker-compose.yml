@@ -1,4 +1,23 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: ai-control-plane-db
+    profiles: ["postgres"]
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-shearpin}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-shearpin-dev-password}
+      - POSTGRES_DB=${POSTGRES_DB:-shearpin}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-shearpin}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
   control-plane:
     build: .
     container_name: ai-control-plane
@@ -7,8 +26,14 @@ services:
     environment:
       - CP_ADMIN_API_KEY=${CP_ADMIN_API_KEY:-dev-admin-key-change-me}
       - CP_AGENT_API_KEY=${CP_AGENT_API_KEY:-dev-agent-key-change-me}
-      - CP_POLICY_SIGNING_SECRET=${CP_POLICY_SIGNING_SECRET:-dev-policy-hmac-secret-change-me}
+      - CP_ALLOW_LEGACY_AGENT_KEY=${CP_ALLOW_LEGACY_AGENT_KEY:-true}
+      - CP_ED25519_PRIVATE_KEY=${CP_ED25519_PRIVATE_KEY:-}
+      - CP_ED25519_PUBLIC_KEY=${CP_ED25519_PUBLIC_KEY:-}
+      - CP_SLACK_WEBHOOK_URL=${CP_SLACK_WEBHOOK_URL:-}
+      - CP_TEAMS_WEBHOOK_URL=${CP_TEAMS_WEBHOOK_URL:-}
+      - CP_DASHBOARD_URL=${CP_DASHBOARD_URL:-http://127.0.0.1:8000/}
       - CP_DB_PATH=/data/control_plane.db
+      - CP_DATABASE_URL=${CP_DATABASE_URL:-}
     volumes:
       - cp_data:/data
     restart: unless-stopped
@@ -23,9 +48,15 @@ services:
       - AGENT_ID=lab-pc-01
       - REGION_TAG=us-west
       - CP_AGENT_API_KEY=${CP_AGENT_API_KEY:-dev-agent-key-change-me}
-      - CP_POLICY_SIGNING_SECRET=${CP_POLICY_SIGNING_SECRET:-dev-policy-hmac-secret-change-me}
+      - CP_ENROLLMENT_TOKEN=${CP_ENROLLMENT_TOKEN:-}
+      - SHEARPIN_JUDGE_PROVIDER=${SHEARPIN_JUDGE_PROVIDER:-mock}
+      - SHEARPIN_JUDGE_MODEL=${SHEARPIN_JUDGE_MODEL:-}
+      - SHEARPIN_JUDGE_OLLAMA_URL=${SHEARPIN_JUDGE_OLLAMA_URL:-}
+      - SHEARPIN_JUDGE_BASE_URL=${SHEARPIN_JUDGE_BASE_URL:-}
+      - SHEARPIN_JUDGE_API_KEY=${SHEARPIN_JUDGE_API_KEY:-}
     command: ["python", "-m", "agent.demo_agent"]
     restart: unless-stopped
 
 volumes:
   cp_data:
+  pg_data:
