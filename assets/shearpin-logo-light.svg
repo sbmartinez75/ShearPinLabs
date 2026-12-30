@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 40" width="240" height="40" role="img" aria-label="ShearPin Labs">
+  <!-- ShearPin Geometric Mark -->
+  <rect x="6" y="8" width="24" height="24" fill="none" stroke="#111111" stroke-width="2.2"/>
+  <line x1="6" y1="20" x2="30" y2="20" stroke="#111111" stroke-width="2"/>
+  <circle cx="18" cy="20" r="3" fill="#111111"/>
+  <!-- Editorial Wordmark -->
+  <text x="44" y="27" font-family="Newsreader, Georgia, serif" font-size="22" font-weight="400" fill="#111111" letter-spacing="-0.3">ShearPin Labs</text>
+</svg>
