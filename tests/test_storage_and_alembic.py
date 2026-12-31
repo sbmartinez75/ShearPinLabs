@@ -92,6 +92,23 @@ def test_alembic_upgrade_downgrade_roundtrip(
     assert "agent_keys" in set(inspector.get_table_names())
 
 
+def test_alembic_upgrade_head_on_preexisting_sqlite_db(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_file = tmp_path / "existing_cp.db"
+    # Simulate a pre-existing ControlPlaneDB created directly without Alembic
+    ControlPlaneDB(str(db_file))
+    db_url = f"sqlite:///{db_file.as_posix()}"
+    monkeypatch.setenv("CP_DATABASE_URL", db_url)
+
+    cfg = _alembic_config(db_url)
+    command.upgrade(cfg, "head")
+
+    store = SQLAlchemyControlPlaneDB(db_url, auto_create=False)
+    assert "alembic_version" in set(inspect(store.engine).get_table_names())
+    assert store.get_latest_policy().version == 1
+
+
 def test_sqlalchemy_backend_full_parity_and_tamper_detection(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

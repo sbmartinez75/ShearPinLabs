@@ -7,7 +7,7 @@ Create Date: 2026-12-28 00:00:00.000000
 from __future__ import annotations
 
 import sqlalchemy as sa
-from alembic import op
+from alembic import context, op
 
 revision = "0001_initial_schema"
 down_revision = None
@@ -30,7 +30,23 @@ def upgrade() -> None:
         sa.Column("kill_switch", sa.Integer(), server_default="0", nullable=False),
         sa.Column("last_seen_at", sa.Text(), nullable=False),
         sa.PrimaryKeyConstraint("agent_id"),
+        if_not_exists=True,
     )
+
+    # Upgrade pre-existing v0.4.0 SQLite DBs that created `agents` without v3 Shadow AI columns
+    if not context.is_offline_mode():
+        inspector = sa.inspect(op.get_bind())
+        agent_cols = {c["name"] for c in inspector.get_columns("agents")}
+        if "discovered_mcp_json" not in agent_cols:
+            op.add_column(
+                "agents",
+                sa.Column("discovered_mcp_json", sa.Text(), server_default="[]", nullable=False),
+            )
+        if "detected_env_keys_json" not in agent_cols:
+            op.add_column(
+                "agents",
+                sa.Column("detected_env_keys_json", sa.Text(), server_default="[]", nullable=False),
+            )
 
     op.create_table(
         "policies",
@@ -39,6 +55,7 @@ def upgrade() -> None:
         sa.Column("created_at", sa.Text(), nullable=False),
         sa.Column("created_by", sa.Text(), nullable=False),
         sa.PrimaryKeyConstraint("version"),
+        if_not_exists=True,
     )
 
     op.create_table(
@@ -55,9 +72,10 @@ def upgrade() -> None:
         sa.Column("created_at", sa.Text(), nullable=False),
         sa.Column("resolved_at", sa.Text(), nullable=True),
         sa.PrimaryKeyConstraint("request_id"),
+        if_not_exists=True,
     )
-    op.create_index("ix_approvals_status", "approvals", ["status"])
-    op.create_index("ix_approvals_agent_id", "approvals", ["agent_id"])
+    op.create_index("ix_approvals_status", "approvals", ["status"], if_not_exists=True)
+    op.create_index("ix_approvals_agent_id", "approvals", ["agent_id"], if_not_exists=True)
 
     op.create_table(
         "audit_logs",
@@ -74,8 +92,9 @@ def upgrade() -> None:
         sa.Column("prev_hash", sa.Text(), nullable=False),
         sa.Column("entry_hash", sa.Text(), nullable=False),
         sa.PrimaryKeyConstraint("id"),
+        if_not_exists=True,
     )
-    op.create_index("ix_audit_logs_agent_id", "audit_logs", ["agent_id"])
+    op.create_index("ix_audit_logs_agent_id", "audit_logs", ["agent_id"], if_not_exists=True)
 
     op.create_table(
         "enrollment_tokens",
@@ -91,6 +110,7 @@ def upgrade() -> None:
         sa.Column("revoked", sa.Integer(), server_default="0", nullable=False),
         sa.PrimaryKeyConstraint("token_id"),
         sa.UniqueConstraint("token_hash"),
+        if_not_exists=True,
     )
 
     op.create_table(
@@ -105,18 +125,19 @@ def upgrade() -> None:
         sa.Column("revoked_at", sa.Text(), nullable=True),
         sa.PrimaryKeyConstraint("key_id"),
         sa.UniqueConstraint("key_hash"),
+        if_not_exists=True,
     )
-    op.create_index("ix_agent_keys_agent_id", "agent_keys", ["agent_id"])
+    op.create_index("ix_agent_keys_agent_id", "agent_keys", ["agent_id"], if_not_exists=True)
 
 
 def downgrade() -> None:
-    op.drop_index("ix_agent_keys_agent_id", table_name="agent_keys")
-    op.drop_table("agent_keys")
-    op.drop_table("enrollment_tokens")
-    op.drop_index("ix_audit_logs_agent_id", table_name="audit_logs")
-    op.drop_table("audit_logs")
-    op.drop_index("ix_approvals_agent_id", table_name="approvals")
-    op.drop_index("ix_approvals_status", table_name="approvals")
-    op.drop_table("approvals")
-    op.drop_table("policies")
-    op.drop_table("agents")
+    op.drop_index("ix_agent_keys_agent_id", table_name="agent_keys", if_exists=True)
+    op.drop_table("agent_keys", if_exists=True)
+    op.drop_table("enrollment_tokens", if_exists=True)
+    op.drop_index("ix_audit_logs_agent_id", table_name="audit_logs", if_exists=True)
+    op.drop_table("audit_logs", if_exists=True)
+    op.drop_index("ix_approvals_agent_id", table_name="approvals", if_exists=True)
+    op.drop_index("ix_approvals_status", table_name="approvals", if_exists=True)
+    op.drop_table("approvals", if_exists=True)
+    op.drop_table("policies", if_exists=True)
+    op.drop_table("agents", if_exists=True)
