@@ -71,3 +71,21 @@ When updating `src/server/static/dashboard.html` or adding frontend components, 
 3. [x] **Expanded Shadow AI Discovery**: Probes for Ollama, LM Studio, vLLM, text-generation-webui, local MCP configs, and AI API key env-var presence (never raw secrets).
 4. [x] **Per-Agent Unique API Keys**: One-time enrollment tokens minting SHA-256-hashed, revocable, identity-bound per-machine keys.
 5. [x] **PostgreSQL + Alembic & SSE/WebSockets**: Optional SQLAlchemy/PostgreSQL backend with Alembic migrations and sub-second SSE/WebSocket kill-switch & policy push.
+
+## 7. v4 Scaling & Enterprise Upgrade Roadmap
+Planned next-generation milestones for multi-replica horizontal scale, drop-in interception, and enterprise governance:
+
+### Scaling Foundations
+1. [ ] **Redis-Backed Distributed `RealtimeEventHub`** (`feat/v4-redis-pubsub`): Replace single-process in-memory queues with Redis Pub/Sub (or Postgres `LISTEN/NOTIFY`) so kill-switches and policy pushes fan out across multiple API replicas behind a load balancer.
+2. [ ] **Per-Tenant / Per-Agent Audit Chains & Partitioning** (`feat/v4-audit-scale`): Replace the single global PostgreSQL advisory lock with per-tenant hash chains, monthly `audit_logs` partitioning, PgBouncer pooling, and immutable WORM archival (S3 Object Lock / GCS).
+3. [ ] **Async Storage & Durable Alert Queue** (`feat/v4-async-queue`): Migrate to async SQLAlchemy (`asyncpg`) and durable webhook delivery (retries + dead-letter queue), plus agent heartbeat jitter and delta Shadow AI reporting.
+
+### Product & Security Upgrades
+4. [ ] **Transparent MCP Security Proxy** (`feat/v4-mcp-proxy`): Local stdio/HTTP proxy intercepting MCP server calls from Cursor, Claude Desktop, Windsurf, and Antigravity through ShearPin Layers 1–3 with zero app rewrites.
+5. [ ] **Tag-Scoped Policies, Dry-Run Mode & Rollback** (`feat/v4-scoped-policies`): Assign signed policy bundles by machine tag/group (`dev-laptop`, `lab-gpu`, `prod-server`), support shadow `AUDIT_ONLY` policy evaluation, and add one-click version rollback.
+6. [ ] **Interactive Two-Way Slack/Teams Approvals & TTL Expiry** (`feat/v4-interactive-hitl`): Signed interactive Approve/Deny buttons inside Slack/Teams logging reviewer identity, plus fail-closed auto-expiry on stale `PENDING` requests.
+7. [ ] **PII / Secret Redaction Before Audit Hashing** (`feat/v4-audit-redaction`): Scrub tokens, API keys, and sensitive PII from `ToolCall.args` prior to hashing and persisting in `audit_logs`.
+8. [ ] **Multi-Tenancy, RBAC & Enterprise SSO (OIDC/SAML)** (`feat/v4-rbac-sso`): Replace single `CP_ADMIN_API_KEY` with org isolation, scoped roles (`Viewer`, `Approver`, `PolicyAdmin`, `SuperAdmin`), and IdP login (Okta / Entra ID / Google Workspace).
+9. [ ] **KMS/HSM Ed25519 Key Rotation** (`feat/v4-kms-key-rotation`): Move policy signing keys to AWS KMS / GCP Cloud KMS / Vault with `kid`-tagged `SignedPolicyEnvelope` payloads for zero-downtime rotation.
+10. [ ] **Framework Middleware & OS Sandboxing** (`feat/v4-sdk-adapters`): Drop-in adapters for OpenAI Agents SDK, Claude Agent SDK, LangGraph, and CrewAI, plus optional container/OS sandboxing for `run_shell`.
+11. [ ] **SIEM Streaming, OpenTelemetry & Dashboard SPA** (`feat/v4-siem-otel-spa`): Prometheus `/metrics`, OpenTelemetry traces, Splunk/Datadog/Sentinel/Elastic audit streaming, signed SOC 2/ISO 27001 evidence bundles, and a typed React/Next.js dashboard.
