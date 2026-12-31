@@ -4,6 +4,7 @@ WORKDIR /app
 
 COPY pyproject.toml alembic.ini ./
 COPY alembic ./alembic
+COPY assets ./assets
 COPY src ./src
 
 RUN pip install --no-cache-dir ".[postgres]"

@@ -21,6 +21,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 
 from shared.models import (
     AgentEnrollRequest,
@@ -59,8 +60,11 @@ else:
     POLICY_PRIVATE_KEY, POLICY_PUBLIC_KEY = generate_ed25519_keypair()
 
 DASHBOARD_FILE = Path(__file__).parent / "static" / "dashboard.html"
+ASSETS_DIR = Path(__file__).resolve().parents[2] / "assets"
 
 app = FastAPI(title="ShearPin Labs Control Plane v3", version="0.6.0")
+if ASSETS_DIR.is_dir():
+    app.mount("/assets", StaticFiles(directory=str(ASSETS_DIR)), name="assets")
 db = create_control_plane_db()
 notifier = WebhookNotifier()
 event_hub = RealtimeEventHub()
@@ -129,6 +133,17 @@ def _current_agent_state(agent_id: str) -> dict:
 @app.get("/", include_in_schema=False)
 def serve_dashboard() -> FileResponse:
     return FileResponse(DASHBOARD_FILE)
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def serve_favicon() -> FileResponse:
+    png_icon = ASSETS_DIR / "favicon-32x32.png"
+    if png_icon.is_file():
+        return FileResponse(png_icon, media_type="image/png")
+    svg_icon = ASSETS_DIR / "favicon.svg"
+    if svg_icon.is_file():
+        return FileResponse(svg_icon, media_type="image/svg+xml")
+    raise HTTPException(status_code=404, detail="Favicon not found")
 
 
 # Public key endpoint so agents can pin/verify Ed25519 signatures

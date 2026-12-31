@@ -236,3 +236,22 @@ def test_supervisor_daemon_auto_enrollment_and_persistence(
     )
     assert daemon_restarted.agent_api_key == daemon.agent_api_key
     assert daemon_restarted.sync()["policy_version"] == 1
+
+
+def test_brand_assets_and_favicon_served(test_env) -> None:
+    client, _temp_db, _webhook_events = test_env
+
+    dash = client.get("/")
+    assert dash.status_code == 200
+    assert "/assets/shearpin-logo-dark.svg" in dash.text
+    assert "/assets/favicon.svg" in dash.text
+
+    logo = client.get("/assets/shearpin-logo-dark.svg")
+    assert logo.status_code == 200
+    assert "ShearPin Labs" in logo.text
+
+    fav_svg = client.get("/assets/favicon.svg")
+    assert fav_svg.status_code == 200
+
+    fav_ico = client.get("/favicon.ico")
+    assert fav_ico.status_code == 200

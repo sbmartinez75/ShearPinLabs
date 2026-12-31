@@ -1,3 +1,11 @@
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/shearpin-logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/shearpin-logo-light.svg" />
+    <img alt="ShearPin Labs" src="assets/shearpin-logo-light.svg" height="44" />
+  </picture>
+</p>
+
 # ShearPin Labs — AI Agent Control Plane (`v0.6.0`)
 
 Dual-component runtime security and governance control plane for distributed AI agents running on laptops, lab PCs, and on-premises servers.
