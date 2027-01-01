@@ -8,6 +8,9 @@ src/agent/local_store.py
 src/agent/policy.py
 src/server/api.py
 src/server/db.py
+src/server/realtime.py
+src/server/storage_sqlalchemy.py
+src/server/webhooks.py
 src/shared/models.py
 src/shared/security.py
 src/shearpin_control_plane.egg-info/PKG-INFO
@@ -15,5 +18,11 @@ src/shearpin_control_plane.egg-info/SOURCES.txt
 src/shearpin_control_plane.egg-info/dependency_links.txt
 src/shearpin_control_plane.egg-info/requires.txt
 src/shearpin_control_plane.egg-info/top_level.txt
+tests/test_discovery.py
+tests/test_enrollment_and_api.py
+tests/test_judge.py
 tests/test_policy.py
+tests/test_realtime.py
 tests/test_security.py
+tests/test_storage_and_alembic.py
+tests/test_webhooks.py
